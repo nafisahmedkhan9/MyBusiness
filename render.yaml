@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: whatsapp-autoreply-api
+    runtime: python
+    plan: free
+    region: singapore # Cannot be changed later. Put the Atlas cluster nearby.
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    # No access log: Meta puts the verify token in the URL it calls.
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --no-access-log
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.10
+      - key: GRAPH_API_VERSION
+        value: v25.0
+      - key: MONGODB_DB
+        value: whatsapp_saas_poc
+      - key: SIGNUPS_OPEN
+        value: "true"
+      # Render asks for these, so they never enter the repository.
+      - key: MONGODB_URI
+        sync: false
+      - key: META_APP_SECRET
+        sync: false
+      - key: WHATSAPP_ACCESS_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WEBHOOK_VERIFY_TOKEN
+        sync: false
