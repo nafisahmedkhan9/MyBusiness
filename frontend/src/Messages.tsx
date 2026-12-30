@@ -1,72 +1,82 @@
-import { useEffect, useState } from "react";
-import { api, errorText, type Business, type Message } from "./api";
+import { useState } from "react";
+import type { Business, Message } from "./api";
+import { Button, EmptyState, ErrorNote, PageHeader, SearchField, Segmented, Skeleton, StatusBadge } from "./ui";
+import { usePoll, type MessagePage } from "./usePoll";
 
 const REFRESH_MS = 10_000;
+const MAX = 500;
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+type Show = "all" | "inbound" | "outbound" | "failed";
+
+const isShown = (m: Message, show: Show) =>
+  show === "all" || (show === "failed" ? m.status === "failed" : m.direction === show);
 
 export function Messages({ business }: { business: Business }) {
-  const [page, setPage] = useState<{ messages: Message[]; has_more: boolean }>();
   const [limit, setLimit] = useState(50);
-  const [error, setError] = useState("");
+  const [show, setShow] = useState<Show>("all");
+  const [query, setQuery] = useState("");
+  const { data, error, reload } = usePoll<MessagePage>(`/businesses/${business.id}/messages?limit=${limit}`, REFRESH_MS);
 
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      try {
-        const next = await api<NonNullable<typeof page>>(`/businesses/${business.id}/messages?limit=${limit}`);
-        if (!active) return;
-        setPage(next);
-        setError("");
-      } catch (e) {
-        if (active) setError(errorText(e));
-      }
-    }
-    load();
-    const timer = setInterval(() => {
-      if (!document.hidden) load();
-    }, REFRESH_MS);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [business.id, limit]);
+  const needle = query.trim().toLowerCase();
+  const found = data?.messages.filter(
+    (m) => isShown(m, show) && `+${m.customer_wa_id} ${m.message_text ?? m.message_type}`.toLowerCase().includes(needle),
+  );
+  const filtered = show !== "all" || needle !== "";
 
   return (
     <>
-      <h1>Messages</h1>
-      <p className="muted">Newest first. Updates every 10 seconds.</p>
-      {error && <p className="error" role="alert">{error}</p>}
-      {!page && !error && <p className="muted">Loading…</p>}
-      {page?.messages.length === 0 && (
-        <p className="notice">No messages yet. They appear here when customers write to your connected number.</p>
-      )}
-      {page && page.messages.length > 0 && (
-        <div className="table">
-          <table>
-            <thead>
-              <tr><th>Time</th><th>Customer</th><th>Message</th><th>Status</th></tr>
-            </thead>
-            <tbody>
-              {page.messages.map((m) => (
-                <tr key={m.id}>
-                  <td className="nowrap">{time.format(new Date(m.created_at))}</td>
-                  <td className="nowrap">+{m.customer_wa_id}</td>
-                  <td>
-                    <span className="direction">{m.direction === "inbound" ? "Received" : "Auto-reply"}</span>
-                    <p className="text">{m.message_text ?? `[${m.message_type}]`}</p>
-                    {m.error && <p className="error-detail">{m.error}</p>}
-                  </td>
-                  <td><span className={`status ${m.status}`}>{m.status}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <PageHeader title="Messages" text="Newest first. Updates every 10 seconds." />
+      <ErrorNote message={error} onRetry={reload} />
+      {!data && !error && <Skeleton rows={8} />}
+      {data?.messages.length === 0 && (
+        <div className="card">
+          <EmptyState icon="messages" title="No messages yet" text="They appear here when customers write to your connected number." />
         </div>
       )}
-      {page?.has_more && limit < 500 && (
-        <button onClick={() => setLimit(Math.min(limit * 2, 500))}>Show older messages</button>
+      {data && found && data.messages.length > 0 && (
+        <>
+          <div className="toolbar">
+            <SearchField label="Search messages or numbers" value={query} onChange={setQuery} />
+            <Segmented label="Show" value={show} onChange={setShow} options={[["all", "All"], ["inbound", "Received"], ["outbound", "Replies"], ["failed", "Failed"]]} />
+          </div>
+          <div className="card table">
+            {found.length === 0 ? (
+              <EmptyState icon="search" title="No matches" text={data.has_more ? "Nothing in the messages loaded so far. Older ones may match." : "Try a different search or filter."}>
+                <Button onClick={() => { setQuery(""); setShow("all"); }}>Clear filters</Button>
+              </EmptyState>
+            ) : (
+              <table>
+                <thead>
+                  <tr><th>Customer</th><th>Message</th><th>Status</th><th>Time</th></tr>
+                </thead>
+                <tbody>
+                  {found.map((m) => (
+                    <tr key={m.id}>
+                      <td className="nowrap customer">+{m.customer_wa_id}</td>
+                      <td className="message">
+                        <span className="muted">{m.direction === "inbound" ? "Received" : "Auto-reply"}</span>
+                        <p className="text">{m.message_text ?? `[${m.message_type}]`}</p>
+                        {m.error && <p className="error-detail">{m.error}</p>}
+                      </td>
+                      <td><StatusBadge status={m.status} /></td>
+                      <td className="nowrap muted">{time.format(new Date(m.created_at))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+          <div className="table-foot">
+            <span className="muted">
+              {filtered ? `${found.length} of ${data.messages.length} loaded messages` : `${data.messages.length} messages`}
+              {data.has_more && limit >= MAX && `. Only the latest ${MAX} can be shown.`}
+            </span>
+            {data.has_more && limit < MAX && (
+              <Button busy={data.messages.length < limit} onClick={() => setLimit(Math.min(limit * 2, MAX))}>Show older messages</Button>
+            )}
+          </div>
+        </>
       )}
-      {page?.has_more && limit >= 500 && <p className="muted">Showing the latest 500 messages.</p>}
     </>
   );
 }

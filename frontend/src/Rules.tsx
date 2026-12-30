@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, errorText, type Account, type Business, type Rule, type RuleInput } from "./api";
+import { Button, EmptyState, ErrorNote, IconButton, Modal, PageHeader, SearchField, Segmented, Skeleton, toast } from "./ui";
+
+type Show = "all" | "on" | "off";
 
 export function Rules({ business }: { business: Business }) {
   const base = `/businesses/${business.id}`;
@@ -7,8 +10,10 @@ export function Rules({ business }: { business: Business }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<Rule | "new">();
-  const [deleting, setDeleting] = useState<string>();
+  const [deleting, setDeleting] = useState<Rule>();
   const [busy, setBusy] = useState<string>();
+  const [query, setQuery] = useState("");
+  const [show, setShow] = useState<Show>("all");
 
   const load = useCallback(async () => {
     try {
@@ -25,12 +30,12 @@ export function Rules({ business }: { business: Business }) {
   }, [base]);
   useEffect(() => void load(), [load]);
 
-  async function change(id: string, action: () => Promise<unknown>) {
+  async function change(id: string, action: () => Promise<unknown>, done: string) {
     setBusy(id);
     try {
       await action();
       await load();
-      setDeleting(undefined);
+      toast(done);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -39,57 +44,95 @@ export function Rules({ business }: { business: Business }) {
   }
 
   const toggle = ({ id, ...rule }: Rule) =>
-    change(id, () => api(`${base}/rules/${id}`, "PUT", { ...rule, is_active: !rule.is_active }));
+    change(id, () => api(`${base}/rules/${id}`, "PUT", { ...rule, is_active: !rule.is_active }), rule.is_active ? "Rule turned off" : "Rule turned on");
+
+  const needle = query.trim().toLowerCase();
+  const found = rules?.filter(
+    (r) =>
+      (show === "all" || r.is_active === (show === "on")) &&
+      `${r.trigger_value} ${r.response_message}`.toLowerCase().includes(needle),
+  );
+  const canAdd = accounts.length > 0;
 
   return (
     <>
-      <div className="heading">
-        <h1>Rules</h1>
-        {accounts.length > 0 && (
-          <button className="primary" onClick={() => setEditing("new")}>Add rule</button>
-        )}
-      </div>
-      <p className="muted">
-        Exact matches are checked first, then “contains” rules. If several match, the oldest one replies.
-      </p>
-      {error && <p className="error" role="alert">{error}</p>}
-      {!rules && !error && <p className="muted">Loading…</p>}
-      {rules && accounts.length === 0 && (
-        <p className="notice">No WhatsApp number is connected to this business yet. Rules need a connected number.</p>
+      <PageHeader title="Rules" text="Exact matches are checked first, then “contains” rules. If several match, the oldest one replies.">
+        {canAdd && <Button variant="primary" icon="plus" onClick={() => setEditing("new")}>Add rule</Button>}
+      </PageHeader>
+      <ErrorNote message={error} onRetry={load} />
+      {!rules && !error && <Skeleton rows={6} />}
+      {rules && !canAdd && (
+        <div className="card">
+          <EmptyState icon="phone" title="No WhatsApp number connected" text="Rules need a connected number. Ask your administrator to connect one to this business." />
+        </div>
       )}
-      {rules?.length === 0 && accounts.length > 0 && (
-        <p className="notice">No rules yet. Add one to start replying automatically.</p>
+      {rules?.length === 0 && canAdd && (
+        <div className="card">
+          <EmptyState icon="rules" title="No rules yet" text="Add one to start replying automatically.">
+            <Button variant="primary" icon="plus" onClick={() => setEditing("new")}>Add rule</Button>
+          </EmptyState>
+        </div>
       )}
-      <ul className="rules">
-        {rules?.map((rule) => (
-          <li key={rule.id} className={rule.is_active ? "" : "off"}>
-            <div className="exchange">
-              <p className="when">{rule.trigger_type === "exact_match" ? "Message is" : "Message contains"}</p>
-              <p className="bubble in">{rule.trigger_value}</p>
-              <p className="when">Reply</p>
-              <p className="bubble out">{rule.response_message}</p>
-            </div>
-            <div className="actions">
-              {deleting === rule.id ? (
-                <>
-                  <span>Delete this rule?</span>
-                  <button className="danger" disabled={busy === rule.id} onClick={() => change(rule.id, () => api(`${base}/rules/${rule.id}`, "DELETE"))}>Delete</button>
-                  <button onClick={() => setDeleting(undefined)}>Keep</button>
-                </>
-              ) : (
-                <>
-                  <label className="switch">
-                    <input type="checkbox" role="switch" aria-label={`Rule for ${rule.trigger_value}`} checked={rule.is_active} disabled={busy === rule.id} onChange={() => toggle(rule)} />
-                    {rule.is_active ? "On" : "Off"}
-                  </label>
-                  <button className="quiet" aria-label={`Edit rule for ${rule.trigger_value}`} onClick={() => setEditing(rule)}>Edit</button>
-                  <button className="quiet" aria-label={`Delete rule for ${rule.trigger_value}`} onClick={() => setDeleting(rule.id)}>Delete</button>
-                </>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
+      {rules && found && rules.length > 0 && (
+        <>
+          <div className="toolbar">
+            <SearchField label="Search rules" value={query} onChange={setQuery} />
+            <Segmented label="Show" value={show} onChange={setShow} options={[["all", "All"], ["on", "On"], ["off", "Off"]]} />
+          </div>
+          <div className="card table">
+            {found.length === 0 ? (
+              <EmptyState icon="search" title="No matches" text="Try a different search or filter.">
+                <Button onClick={() => { setQuery(""); setShow("all"); }}>Clear filters</Button>
+              </EmptyState>
+            ) : (
+              <ul className="rules">
+                {found.map((rule) => (
+                  <li key={rule.id} className={rule.is_active ? "" : "off"}>
+                    <div className="trigger">
+                      <p className="muted">{rule.trigger_type === "exact_match" ? "Message is" : "Message contains"}</p>
+                      <p className="bubble in">{rule.trigger_value}</p>
+                    </div>
+                    <div className="reply">
+                      <p className="muted">Reply</p>
+                      <p className="bubble out">{rule.response_message}</p>
+                    </div>
+                    <div className="actions">
+                      <label className="switch">
+                        <input type="checkbox" role="switch" aria-label={`Rule for ${rule.trigger_value}`} checked={rule.is_active} disabled={busy === rule.id} onChange={() => toggle(rule)} />
+                        {rule.is_active ? "On" : "Off"}
+                      </label>
+                      <IconButton icon="edit" label="Edit" aria-label={`Edit rule for ${rule.trigger_value}`} onClick={() => setEditing(rule)} />
+                      <IconButton icon="trash" label="Delete" aria-label={`Delete rule for ${rule.trigger_value}`} onClick={() => setDeleting(rule)} />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
+      {deleting && (
+        <Modal title="Delete this rule?" onClose={() => setDeleting(undefined)}>
+          {(close) => (
+            <>
+              <p>Messages matching <strong>{deleting.trigger_value}</strong> will no longer get this reply. This can't be undone.</p>
+              <div className="modal-actions">
+                <Button onClick={close}>Keep rule</Button>
+                <Button
+                  variant="danger"
+                  busy={busy === deleting.id}
+                  onClick={async () => {
+                    await change(deleting.id, () => api(`${base}/rules/${deleting.id}`, "DELETE"), "Rule deleted");
+                    close();
+                  }}
+                >
+                  Delete rule
+                </Button>
+              </div>
+            </>
+          )}
+        </Modal>
+      )}
       {editing && (
         <RuleDialog
           rule={editing === "new" ? undefined : editing}
@@ -116,7 +159,6 @@ type DialogProps = {
 };
 
 function RuleDialog({ rule, accounts, save, onClose, onSaved }: DialogProps) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [form, setForm] = useState<RuleInput>({
     phone_number_id: rule?.phone_number_id ?? accounts[0].phone_number_id,
     trigger_type: rule?.trigger_type ?? "exact_match",
@@ -126,9 +168,6 @@ function RuleDialog({ rule, accounts, save, onClose, onSaved }: DialogProps) {
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (!dialog.current?.open) dialog.current?.showModal();
-  }, []);
   const set = (changes: Partial<RuleInput>) => setForm({ ...form, ...changes });
 
   async function submit(event: FormEvent) {
@@ -138,6 +177,7 @@ function RuleDialog({ rule, accounts, save, onClose, onSaved }: DialogProps) {
     try {
       await save(form);
       await onSaved();
+      toast(rule ? "Rule saved" : "Rule added");
       onClose();
     } catch (e) {
       setError(errorText(e));
@@ -146,41 +186,42 @@ function RuleDialog({ rule, accounts, save, onClose, onSaved }: DialogProps) {
   }
 
   return (
-    <dialog ref={dialog} onClose={onClose} aria-labelledby="rule-title">
-      <form onSubmit={submit}>
-        <h2 id="rule-title">{rule ? "Edit rule" : "Add rule"}</h2>
-        {accounts.length > 1 && (
+    <Modal title={rule ? "Edit rule" : "Add rule"} onClose={onClose}>
+      {(close) => (
+        <form onSubmit={submit}>
+          {accounts.length > 1 && (
+            <label>
+              WhatsApp number
+              <select value={form.phone_number_id} onChange={(e) => set({ phone_number_id: e.target.value })}>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.phone_number_id}>{a.display_phone_number ?? `ID ${a.phone_number_id}`}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
-            WhatsApp number
-            <select value={form.phone_number_id} onChange={(e) => set({ phone_number_id: e.target.value })}>
-              {accounts.map((a) => (
-                <option key={a.id} value={a.phone_number_id}>{a.display_phone_number ?? `ID ${a.phone_number_id}`}</option>
-              ))}
+            When the customer's message
+            <select value={form.trigger_type} onChange={(e) => set({ trigger_type: e.target.value as RuleInput["trigger_type"] })}>
+              <option value="exact_match">is exactly</option>
+              <option value="contains">contains the word or phrase</option>
             </select>
           </label>
-        )}
-        <label>
-          When the customer's message
-          <select value={form.trigger_type} onChange={(e) => set({ trigger_type: e.target.value as RuleInput["trigger_type"] })}>
-            <option value="exact_match">is exactly</option>
-            <option value="contains">contains the word or phrase</option>
-          </select>
-        </label>
-        <label>
-          Trigger text
-          <input value={form.trigger_value} onChange={(e) => set({ trigger_value: e.target.value })} maxLength={200} required />
-          <small>Capital letters and extra spaces don't matter</small>
-        </label>
-        <label>
-          Reply with
-          <textarea rows={5} value={form.response_message} onChange={(e) => set({ response_message: e.target.value })} maxLength={4096} required />
-        </label>
-        {error && <p className="error" role="alert">{error}</p>}
-        <div className="buttons">
-          <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
-          <button className="primary" disabled={busy}>Save rule</button>
-        </div>
-      </form>
-    </dialog>
+          <label>
+            Trigger text
+            <input value={form.trigger_value} onChange={(e) => set({ trigger_value: e.target.value })} maxLength={200} required />
+            <small>Capital letters and extra spaces don't matter</small>
+          </label>
+          <label>
+            Reply with
+            <textarea rows={5} value={form.response_message} onChange={(e) => set({ response_message: e.target.value })} maxLength={4096} required />
+          </label>
+          <ErrorNote message={error} />
+          <div className="modal-actions">
+            <Button type="button" onClick={close}>Cancel</Button>
+            <Button variant="primary" busy={busy}>Save rule</Button>
+          </div>
+        </form>
+      )}
+    </Modal>
   );
 }

@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, errorText, type Business, type Me } from "./api";
-import { Auth, CreateBusiness } from "./Auth";
+import { Auth, AuthLayout, CheckInbox, CreateBusiness, FollowEmailLink, readEmailLink } from "./Auth";
 import { Messages } from "./Messages";
+import { Overview } from "./Overview";
 import { Rules } from "./Rules";
 import { Settings } from "./Settings";
+import { PAGES, Shell, type Page } from "./Shell";
+import { Button, ErrorNote } from "./ui";
 
-const TABS = ["rules", "messages", "settings"] as const;
-type Tab = (typeof TABS)[number];
-const readTab = (): Tab => TABS.find((t) => location.hash === `#${t}`) ?? "rules";
+const SLOW_MS = 4000;
+const readPage = (): Page => PAGES.find((p) => location.hash === `#${p}`) ?? "overview";
 
 export function App() {
   const [me, setMe] = useState<Me | null>();
   const [error, setError] = useState("");
   const [businessId, setBusinessId] = useState<string>();
-  const [tab, setTab] = useState(readTab);
+  const [page, setPage] = useState(readPage);
+  const [link, setLink] = useState(readEmailLink);
+  const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
     setError("");
@@ -27,7 +31,14 @@ export function App() {
 
   useEffect(() => {
     load();
-    const onHash = () => setTab(readTab());
+    const onHash = () => {
+      setPage(readPage());
+      const next = readEmailLink();
+      if (next) setLink(next);
+      // Keeps the token out of the address bar and browser history.
+      if (next) history.replaceState(null, "", location.pathname);
+    };
+    onHash();
     const onSignedOut = () => setMe(null);
     window.addEventListener("hashchange", onHash);
     window.addEventListener("signed-out", onSignedOut);
@@ -37,7 +48,14 @@ export function App() {
     };
   }, [load]);
 
+  async function followedLink(message: string) {
+    setNotice(message);
+    await load();
+    setLink(null);
+  }
+
   async function logout() {
+    setNotice("");
     try {
       await api("/auth/logout", "POST");
       setMe(null);
@@ -47,15 +65,21 @@ export function App() {
     }
   }
 
+  if (link)
+    return (
+      <FollowEmailLink key={link.token} link={link} onDone={followedLink} onCancel={() => setLink(null)} />
+    );
   if (error)
     return (
-      <main className="narrow">
-        <p className="error" role="alert">{error}</p>
-        <button onClick={load}>Try again</button>
-      </main>
+      <AuthLayout>
+        <h1>Something went wrong</h1>
+        <ErrorNote message={error} />
+        <Button onClick={load}>Try again</Button>
+      </AuthLayout>
     );
-  if (me === undefined) return <main className="narrow muted">Loading…</main>;
-  if (me === null) return <Auth onDone={load} />;
+  if (me === undefined) return <Splash />;
+  if (me === null) return <Auth notice={notice} onDone={load} />;
+  if (me.must_verify_email) return <CheckInbox email={me.email} onDone={load} onLogout={logout} />;
 
   const business = me.businesses.find((b) => b.id === businessId) ?? me.businesses[0];
   if (!business) return <CreateBusiness name={me.name} onDone={load} onLogout={logout} />;
@@ -64,40 +88,25 @@ export function App() {
     setMe({ ...me, businesses: me.businesses.map((b) => (b.id === next.id ? next : b)) });
 
   return (
-    <>
-      <header className="top">
-        <div className="top-row">
-          {me.businesses.length > 1 ? (
-            <select
-              className="business"
-              aria-label="Business"
-              value={business.id}
-              onChange={(e) => setBusinessId(e.target.value)}
-            >
-              {me.businesses.map((b) => (
-                <option key={b.id} value={b.id}>{b.business_name}</option>
-              ))}
-            </select>
-          ) : (
-            <strong className="business">{business.business_name}</strong>
-          )}
-          <span className="account">
-            <span className="email">{me.email}</span>
-            <button className="quiet" onClick={logout}>Log out</button>
-          </span>
-        </div>
-        <nav aria-label="Main">
-          {TABS.map((t) => (
-            <a key={t} href={`#${t}`} aria-current={t === tab ? "page" : undefined}>{t}</a>
-          ))}
-        </nav>
-      </header>
-      {/* The key remounts the page, so one business's data never shows under another. */}
-      <main key={business.id}>
-        {tab === "rules" && <Rules business={business} />}
-        {tab === "messages" && <Messages business={business} />}
-        {tab === "settings" && <Settings business={business} onSaved={update} />}
-      </main>
-    </>
+    <Shell me={me} business={business} page={page} onBusiness={setBusinessId} onLogout={logout}>
+      {page === "overview" && <Overview business={business} />}
+      {page === "rules" && <Rules business={business} />}
+      {page === "messages" && <Messages business={business} />}
+      {page === "settings" && <Settings me={me} business={business} onSaved={update} />}
+    </Shell>
+  );
+}
+
+function Splash() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <main className="splash" role="status">
+      <span className="spinner" />
+      <p className="muted">{slow ? "The server is waking up. This can take up to a minute." : "Loading…"}</p>
+    </main>
   );
 }
