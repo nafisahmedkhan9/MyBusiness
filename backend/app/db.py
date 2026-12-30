@@ -23,6 +23,12 @@ def ensure_indexes(db: Database) -> None:
         unique=True,
         partialFilterExpression={"meta_message_id": {"$type": "string"}},
     )
+    # One reply per customer message, however often its job runs.
+    db.message_logs.create_index(
+        "reply_to", unique=True, partialFilterExpression={"reply_to": {"$type": "string"}}
+    )
+    db.webhook_jobs.create_index([("status", ASCENDING), ("run_at", ASCENDING)])
+    db.webhook_jobs.create_index("expires_at", expireAfterSeconds=0)
     db.users.create_index("email", unique=True)
     db.memberships.create_index([("user_id", ASCENDING), ("business_id", ASCENDING)], unique=True)
     db.sessions.create_index("token_hash", unique=True)

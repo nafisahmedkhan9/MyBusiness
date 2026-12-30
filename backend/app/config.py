@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     webhook_verify_token: SecretStr = Field(min_length=1)
     # Set to false once everyone who needs an account has one.
     signups_open: bool = True
+    # False leaves queued messages for another server. Use it when running on a PC
+    # against the live database, so the PC does not answer real customers.
+    process_messages: bool = True
     # Leave both blank to turn account emails off.
     brevo_api_key: SecretStr = SecretStr("")
     email_from: str = ""

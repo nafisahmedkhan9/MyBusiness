@@ -32,6 +32,18 @@ the business that owns the number in `.env`:
 Every `/api/businesses/{business_id}` route must take the `Business` dependency,
 which checks membership. A test covers all of them.
 
+## Message queue
+
+Webhook events are saved in the `webhook_jobs` collection before Meta gets its 200, then
+handled by worker threads in the same process (`app/jobs.py`). After a restart, unfinished
+jobs carry on. Temporary failures are retried for about 45 minutes, then the reply is
+marked failed and shows up in the dashboard's notifications.
+
+A send that times out without an answer is not retried, because it may have gone through.
+
+Set `PROCESS_MESSAGES=false` when running on a PC against the live database. Otherwise the
+PC takes jobs too, and replies to real customers.
+
 ## Account emails
 
 New users must confirm their email before they can use a business, and can reset a
@@ -48,6 +60,5 @@ is set, accounts that existed before must confirm too: they get a button for it.
 
 ## Before production
 
-- A durable queue instead of in-process background tasks
 - Encrypted per-tenant access tokens
 - Shared (Redis) login throttling, plus signup limits

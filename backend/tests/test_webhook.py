@@ -6,14 +6,26 @@ import json
 import httpx
 import pytest
 
+from app.db import get_db
+from app.jobs import run_next
+
 URL = "/webhooks/whatsapp"
 
 
-def post(client, value, number="number-a", secret="test-secret"):
+def deliver(client, value, number="number-a", secret="test-secret"):
+    """Send a signed webhook, like Meta does. Nothing is processed yet."""
     value = {"metadata": {"phone_number_id": number}, **value}
     body = json.dumps({"entry": [{"changes": [{"field": "messages", "value": value}]}]}).encode()
     signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     return client.post(URL, content=body, headers={"X-Hub-Signature-256": f"sha256={signature}"})
+
+
+def post(client, *args, **kwargs):
+    """Deliver a webhook and run every job that is due."""
+    response = deliver(client, *args, **kwargs)
+    while run_next(get_db()):
+        pass
+    return response
 
 
 def text(body, id="in-1"):

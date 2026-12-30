@@ -1,4 +1,5 @@
 """Settings must be in place before the app is imported."""
+import itertools
 import os
 import uuid
 
@@ -20,7 +21,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import auth
+from app import auth, jobs
 from app.db import get_db
 from app.main import app
 from app.seed import seed
@@ -38,18 +39,22 @@ def db():
 @pytest.fixture
 def sent(monkeypatch):
     calls = []
+    ids = itertools.count(1)  # Unique even when workers send at the same time.
 
     def fake_post(url, *, headers, json, timeout):
         calls.append({"url": url, "to": json["to"], "body": json["text"]["body"]})
-        return httpx.Response(200, json={"messages": [{"id": f"out-{len(calls)}"}]})
+        return httpx.Response(200, json={"messages": [{"id": f"out-{next(ids)}"}]})
 
     monkeypatch.setattr("app.whatsapp.httpx.post", fake_post)
     return calls
 
 
 @pytest.fixture
-def client(db, sent):
+def client(db, sent, monkeypatch):
     auth._failures.clear()
+    # Tests run jobs themselves, so results do not depend on timing.
+    monkeypatch.setattr(jobs.Workers, "start", lambda self: None)
+    monkeypatch.setattr(jobs.Workers, "stop", lambda self: None)
     # https, because the session cookie is Secure.
     with TestClient(app, base_url="https://testserver") as client:
         yield client

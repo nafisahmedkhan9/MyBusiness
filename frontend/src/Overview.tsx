@@ -13,6 +13,7 @@ const DELIVERY = [
   ["delivered", "Delivered"],
   ["sent", "Sent"],
   ["accepted", "Accepted by WhatsApp"],
+  ["queued", "Waiting to send"],
   ["failed", "Failed"],
 ] as const;
 
@@ -41,7 +42,7 @@ function summarize(messages: Message[], range: number) {
       customers.add(m.customer_wa_id);
     } else {
       delivery[m.status] = (delivery[m.status] ?? 0) + 1;
-      if (m.status !== "failed") {
+      if (m.status !== "failed" && m.status !== "queued") {
         replies++;
         day.replies++;
       }

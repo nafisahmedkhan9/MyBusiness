@@ -4,13 +4,14 @@ import json
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse
 
 from .api import router
-from .automation import process_payload
 from .config import get_settings
 from .db import ensure_indexes, get_db
+from .jobs import Workers, enqueue
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -23,7 +24,13 @@ async def lifespan(app: FastAPI):
         logging.getLogger(__name__).warning(
             "Account emails are off: no password reset, and addresses are not verified"
         )
+    if not get_settings().process_messages:
+        yield
+        return
+    workers = Workers(get_db())
+    workers.start()
     yield
+    await run_in_threadpool(workers.stop)
 
 
 app = FastAPI(title="WhatsApp Automation SaaS POC", lifespan=lifespan)
@@ -58,7 +65,7 @@ def verify_webhook(
 
 
 @app.post("/webhooks/whatsapp")
-async def receive_webhook(request: Request, background: BackgroundTasks):
+async def receive_webhook(request: Request):
     body = await request.body()
     secret = get_settings().meta_app_secret.get_secret_value()
     expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
@@ -69,7 +76,6 @@ async def receive_webhook(request: Request, background: BackgroundTasks):
         payload = json.loads(body)
     except ValueError:
         raise HTTPException(400, "Invalid JSON")
-    # Runs after the 200 response. In-process, so a crash can lose an event;
-    # replace with a durable queue before production.
-    background.add_task(process_payload, get_db(), payload)
+    # Saved before the 200. If saving fails, the error makes Meta deliver it again.
+    await run_in_threadpool(enqueue, get_db(), payload)
     return {"status": "ok"}
