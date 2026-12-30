@@ -19,6 +19,10 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     ensure_indexes(get_db())
+    if not get_settings().email_enabled:
+        logging.getLogger(__name__).warning(
+            "Account emails are off: no password reset, and addresses are not verified"
+        )
     yield
 
 

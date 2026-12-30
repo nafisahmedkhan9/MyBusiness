@@ -27,3 +27,6 @@ def ensure_indexes(db: Database) -> None:
     db.memberships.create_index([("user_id", ASCENDING), ("business_id", ASCENDING)], unique=True)
     db.sessions.create_index("token_hash", unique=True)
     db.sessions.create_index("expires_at", expireAfterSeconds=0)
+    db.account_links.create_index("token_hash", unique=True)
+    db.account_links.create_index("user_id")
+    db.account_links.create_index("expires_at", expireAfterSeconds=0)

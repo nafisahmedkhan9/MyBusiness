@@ -8,6 +8,7 @@ from bson import ObjectId
 from fastapi import Cookie, Depends, HTTPException, Response
 from pymongo.database import Database
 
+from .config import get_settings
 from .db import get_db
 
 COOKIE = "session"
@@ -58,7 +59,7 @@ def clear_failures(email: str) -> None:
     _failures.pop(email, None)
 
 
-def _hash_token(token: str) -> str:
+def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
@@ -67,7 +68,7 @@ def start_session(db: Database, response: Response, user_id: ObjectId) -> None:
     # Only the hash is stored, so a database leak does not expose live sessions.
     db.sessions.insert_one(
         {
-            "token_hash": _hash_token(token),
+            "token_hash": hash_token(token),
             "user_id": user_id,
             "expires_at": datetime.now(timezone.utc) + timedelta(days=SESSION_DAYS),
         }
@@ -84,7 +85,7 @@ def start_session(db: Database, response: Response, user_id: ObjectId) -> None:
 
 def end_session(db: Database, response: Response, token: str | None) -> None:
     if token:
-        db.sessions.delete_one({"token_hash": _hash_token(token)})
+        db.sessions.delete_one({"token_hash": hash_token(token)})
     response.delete_cookie(COOKIE, httponly=True, secure=True, samesite="strict")
 
 
@@ -92,7 +93,7 @@ def current_user(
     session: str | None = Cookie(None), db: Database = Depends(get_db)
 ) -> dict:
     record = session and db.sessions.find_one(
-        {"token_hash": _hash_token(session), "expires_at": {"$gt": datetime.now(timezone.utc)}}
+        {"token_hash": hash_token(session), "expires_at": {"$gt": datetime.now(timezone.utc)}}
     )
     user = record and db.users.find_one({"_id": record["user_id"]})
     if not user:
@@ -100,8 +101,19 @@ def current_user(
     return user
 
 
+def must_verify_email(user: dict) -> bool:
+    """Not required while email is off, because no confirmation link could be sent."""
+    return get_settings().email_enabled and not user.get("email_verified")
+
+
+def verified_user(user: dict = Depends(current_user)) -> dict:
+    if must_verify_email(user):
+        raise HTTPException(403, "Confirm your email address first")
+    return user
+
+
 def current_business(
-    business_id: str, user: dict = Depends(current_user), db: Database = Depends(get_db)
+    business_id: str, user: dict = Depends(verified_user), db: Database = Depends(get_db)
 ) -> dict:
     """The only way routes get a business: it must be one the user belongs to."""
     if ObjectId.is_valid(business_id):

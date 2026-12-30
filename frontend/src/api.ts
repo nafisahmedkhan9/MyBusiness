@@ -4,7 +4,12 @@ export type Business = {
   status: string;
   fallback_message: string | null;
 };
-export type Me = { name: string; email: string; businesses: Business[] };
+export type Me = {
+  name: string;
+  email: string;
+  must_verify_email: boolean;
+  businesses: Business[];
+};
 export type Account = {
   id: string;
   phone_number_id: string;

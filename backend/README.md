@@ -32,9 +32,22 @@ the business that owns the number in `.env`:
 Every `/api/businesses/{business_id}` route must take the `Business` dependency,
 which checks membership. A test covers all of them.
 
+## Account emails
+
+New users must confirm their email before they can use a business, and can reset a
+forgotten password. Emails go through [Brevo](https://www.brevo.com)'s HTTPS API,
+because Render's free plan blocks SMTP. To turn this on:
+
+1. In Brevo, add and verify a sender address, then create an API key.
+2. In Brevo's Security > Authorized IPs, deactivate blocking for API keys. Render's
+   outgoing address can change, and Brevo would reject it.
+3. Set `BREVO_API_KEY`, `EMAIL_FROM` and `APP_URL`, then restart.
+
+With the key blank, nobody has to confirm and password reset is unavailable. Once it
+is set, accounts that existed before must confirm too: they get a button for it.
+
 ## Before production
 
 - A durable queue instead of in-process background tasks
 - Encrypted per-tenant access tokens
 - Shared (Redis) login throttling, plus signup limits
-- Email verification and password reset

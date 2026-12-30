@@ -18,6 +18,8 @@ services:
         value: whatsapp_saas_poc
       - key: SIGNUPS_OPEN
         value: "true"
+      - key: APP_URL
+        value: https://my-business-three-murex.vercel.app
       # Render asks for these, so they never enter the repository.
       - key: MONGODB_URI
         sync: false
@@ -28,4 +30,8 @@ services:
       - key: WHATSAPP_PHONE_NUMBER_ID
         sync: false
       - key: WEBHOOK_VERIFY_TOKEN
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: EMAIL_FROM
         sync: false

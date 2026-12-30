@@ -1,22 +1,26 @@
 """Dashboard API. Every business route goes through current_business."""
+import logging
 from datetime import datetime, timezone
 from typing import Annotated, Literal
 
 from bson import ObjectId
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Query, Response
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError
 
-from . import auth
+from . import account_links, auth
 from .automation import normalize
 from .config import get_settings
 from .db import get_db
+from .mailer import MailError
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
 
 Db = Annotated[Database, Depends(get_db)]
 User = Annotated[dict, Depends(auth.current_user)]
+VerifiedUser = Annotated[dict, Depends(auth.verified_user)]
 Business = Annotated[dict, Depends(auth.current_business)]
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -26,6 +30,8 @@ Email = Annotated[
         strip_whitespace=True, to_lower=True, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
     ),
 ]
+NewPassword = Annotated[str, StringConstraints(min_length=10, max_length=128)]
+Token = Annotated[str, StringConstraints(min_length=1, max_length=100)]
 Trigger = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 # 4096 is WhatsApp's limit for a text message.
 Reply = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4096)]
@@ -42,7 +48,20 @@ class LoginIn(BaseModel):
 class SignupIn(BaseModel):
     name: Name
     email: Email
-    password: str = Field(min_length=10, max_length=128)
+    password: NewPassword
+
+
+class ForgotIn(BaseModel):
+    email: Email
+
+
+class ResetIn(BaseModel):
+    token: Token
+    password: NewPassword
+
+
+class VerifyIn(BaseModel):
+    token: Token
 
 
 class BusinessIn(BaseModel):
@@ -85,22 +104,24 @@ def show_rule(doc: dict) -> dict:
 
 
 @router.post("/auth/signup", status_code=201)
-def signup(data: SignupIn, response: Response, db: Db):
+def signup(data: SignupIn, response: Response, background: BackgroundTasks, db: Db):
     if not get_settings().signups_open:
         raise HTTPException(403, "New accounts are closed. Ask your administrator.")
+    user = {
+        "name": data.name,
+        "email": data.email,
+        "email_verified": False,
+        "password_hash": auth.hash_password(data.password),
+        "created_at": now(),
+    }
     try:
-        user_id = db.users.insert_one(
-            {
-                "name": data.name,
-                "email": data.email,
-                "password_hash": auth.hash_password(data.password),
-                "created_at": now(),
-            }
-        ).inserted_id
+        db.users.insert_one(user)
     except DuplicateKeyError:
         raise HTTPException(409, "An account with this email already exists")
-    auth.start_session(db, response, user_id)
-    return {"id": str(user_id)}
+    auth.start_session(db, response, user["_id"])
+    if get_settings().email_enabled:
+        background.add_task(account_links.send_link_quietly, db, user, "verify")
+    return {"id": str(user["_id"])}
 
 
 @router.post("/auth/login")
@@ -120,6 +141,54 @@ def logout(response: Response, db: Db, session: str | None = Cookie(None)):
     auth.end_session(db, response, session)
 
 
+def require_email_enabled() -> None:
+    if not get_settings().email_enabled:
+        raise HTTPException(503, "Email is not set up yet. Ask your administrator.")
+
+
+@router.post("/auth/forgot-password", status_code=202)
+def forgot_password(data: ForgotIn, background: BackgroundTasks, db: Db):
+    require_email_enabled()
+    # In the background, so the response is the same whether or not the account exists.
+    background.add_task(account_links.send_reset_if_known, db, data.email)
+    return {"status": "accepted"}
+
+
+@router.post("/auth/reset-password", status_code=204)
+def reset_password(data: ResetIn, db: Db):
+    user_id = account_links.use_link(db, data.token, "reset")
+    user = db.users.find_one_and_update(
+        {"_id": user_id},
+        # The link arrived by email, so it also proves the address.
+        {"$set": {"password_hash": auth.hash_password(data.password), "email_verified": True}},
+    )
+    # Signs out everyone, including whoever may have known the old password.
+    db.sessions.delete_many({"user_id": user_id})
+    db.account_links.delete_many({"user_id": user_id})
+    if user:
+        auth.clear_failures(user["email"])
+
+
+@router.post("/auth/verify-email", status_code=204)
+def verify_email(data: VerifyIn, db: Db):
+    user_id = account_links.use_link(db, data.token, "verify")
+    db.users.update_one({"_id": user_id}, {"$set": {"email_verified": True}})
+
+
+@router.post("/auth/resend-verification", status_code=204)
+def resend_verification(user: User, db: Db):
+    require_email_enabled()
+    if user.get("email_verified"):
+        return
+    try:
+        account_links.send_link(db, user, "verify")
+    except account_links.TooManyLinks:
+        raise HTTPException(429, "Too many emails sent. Try again in an hour.")
+    except MailError as exc:
+        log.error("verify email failed for user %s: %s", user["_id"], exc)
+        raise HTTPException(502, "The email could not be sent. Try again later.")
+
+
 @router.get("/me")
 def me(user: User, db: Db):
     ids = [m["business_id"] for m in db.memberships.find({"user_id": user["_id"]})]
@@ -127,6 +196,7 @@ def me(user: User, db: Db):
     return {
         "name": user["name"],
         "email": user["email"],
+        "must_verify_email": auth.must_verify_email(user),
         "businesses": [show_business(b) for b in businesses],
     }
 
@@ -135,7 +205,7 @@ def me(user: User, db: Db):
 
 
 @router.post("/businesses", status_code=201)
-def create_business(data: BusinessIn, user: User, db: Db):
+def create_business(data: BusinessIn, user: VerifiedUser, db: Db):
     doc = {
         "business_name": data.business_name,
         "status": "active",

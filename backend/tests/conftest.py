@@ -8,6 +8,11 @@ os.environ.update(
     WHATSAPP_PHONE_NUMBER_ID="number-a",
     GRAPH_API_VERSION="v1.0",
     WEBHOOK_VERIFY_TOKEN="test-verify",
+    # Blank, so a real key in .env can never send mail from a test.
+    BREVO_API_KEY="",
+    EMAIL_FROM="",
+    # Always local, so tests never touch the live database named in .env.
+    MONGODB_URI="mongodb://localhost:27017",
     MONGODB_DB=f"whatsapp_poc_test_{uuid.uuid4().hex}",
 )
 

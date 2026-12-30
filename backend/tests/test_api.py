@@ -44,7 +44,8 @@ def test_signup_login_logout(client, db):
     assert PASSWORD not in str(user)
     assert client.cookies["session"] not in str(db.sessions.find_one())
     assert client.get("/api/me").json() == {
-        "name": "Owner", "email": "owner@example.com", "businesses": []
+        "name": "Owner", "email": "owner@example.com", "must_verify_email": False,
+        "businesses": [],
     }
 
     old = client.cookies["session"]
