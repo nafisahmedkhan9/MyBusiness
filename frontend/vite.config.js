@@ -3,6 +3,8 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [react()],
+  // The legal pages are plain HTML, so they can be read without running the app.
+  build: { rolldownOptions: { input: ["index.html", "privacy.html", "data-deletion.html"] } },
   server: {
     port: 5173,
     strictPort: true,

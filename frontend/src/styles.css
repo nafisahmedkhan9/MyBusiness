@@ -1,3 +1,5 @@
+@import "@fontsource-variable/inter/wght.css";
+
 /* Design tokens. Use these instead of new values; see UI_GUIDELINES.md. */
 :root {
   --ink: #16191d;
@@ -234,6 +236,7 @@ dt { color: var(--ink-2); }
 .auth-form > .btn-ghost { justify-self: start; margin-left: -14px; }
 .auth-form > .btn-ghost + .btn-ghost { margin-top: calc(-1 * var(--s3)); }
 .auth-form > form .btn { min-height: 40px; }
+.auth-legal { margin-top: var(--s4); }
 .brand { display: flex; align-items: center; gap: 10px; margin-bottom: var(--s5); font-weight: 600; }
 .brand-mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-control); background: var(--accent); color: #fff; }
 .auth-side { display: grid; place-items: center; padding: var(--s7); border-left: 1px solid var(--line); background: var(--bg); }
@@ -242,6 +245,18 @@ dt { color: var(--ink-2); }
 .sample .muted:nth-of-type(3) { justify-self: end; }
 .sample .bubble.out { justify-self: end; max-width: 85%; background: #d3ebe2; }
 .splash { display: grid; place-content: center; justify-items: center; gap: var(--s3); min-height: 100dvh; padding: var(--s4); color: var(--accent); }
+
+/* Legal pages: plain HTML, no app code */
+.legal { max-width: 720px; margin: 0 auto; padding: var(--s6) var(--s4) 64px; font-size: 15px; line-height: 1.65; }
+.legal h1 { margin-bottom: var(--s1); font-size: 28px; }
+.legal h2 { margin: var(--s6) 0 var(--s2); font-size: 18px; }
+.legal :is(p, ul, ol) + p, .legal :is(ul, ol) { margin-top: var(--s3); }
+.legal ul { padding-left: 20px; list-style: disc; }
+.legal ol { padding-left: 20px; list-style: decimal; }
+.legal li + li { margin-top: var(--s2); }
+.legal a { color: var(--accent); overflow-wrap: anywhere; }
+.legal .brand { color: var(--ink); text-decoration: none; }
+.legal footer { margin-top: var(--s7); padding-top: var(--s4); border-top: 1px solid var(--line); }
 
 @keyframes spin { to { rotate: 1turn; } }
 @keyframes pulse { to { opacity: .45; } }

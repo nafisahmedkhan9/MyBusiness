@@ -44,6 +44,20 @@ A send that times out without an answer is not retried, because it may have gone
 Set `PROCESS_MESSAGES=false` when running on a PC against the live database. Otherwise the
 PC takes jobs too, and replies to real customers.
 
+## Deleting data
+
+Customer messages are deleted automatically after 30 days (`MESSAGE_DAYS` in `app/db.py`).
+For a deletion request by email, first check that it comes from the person it is about. Then
+see what would be deleted, and add `--yes` to delete it. This cannot be undone.
+
+```powershell
+.\.venv\Scripts\python -m app.erase customer 919800000000
+.\.venv\Scripts\python -m app.erase account you@example.com
+```
+
+It uses the database in `.env`, and prints which one. What users are promised is in
+`../frontend/privacy.html` and `../frontend/data-deletion.html`: keep them true.
+
 ## Account emails
 
 New users must confirm their email before they can use a business, and can reset a

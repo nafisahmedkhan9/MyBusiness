@@ -89,6 +89,7 @@ export function Settings({ me, business, onSaved }: Props) {
         <div>
           <h2>Your account</h2>
           <p className="muted">To change your password, log out and choose “Forgot your password?”.</p>
+          <p className="muted"><a className="link" href="/privacy.html">Privacy policy</a> · <a className="link" href="/data-deletion.html">Delete your data</a></p>
         </div>
         <dl className="card">
           <div><dt>Name</dt><dd>{me.name}</dd></div>

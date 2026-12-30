@@ -25,7 +25,7 @@ export function Messages({ business }: { business: Business }) {
 
   return (
     <>
-      <PageHeader title="Messages" text="Newest first. Updates every 10 seconds." />
+      <PageHeader title="Messages" text="Newest first. Updates every 10 seconds. Messages are deleted after 30 days." />
       <ErrorNote message={error} onRetry={reload} />
       {!data && !error && <Skeleton rows={8} />}
       {data?.messages.length === 0 && (

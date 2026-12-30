@@ -6,6 +6,10 @@ from pymongo.database import Database
 from .config import get_settings
 
 
+# Promised in frontend/privacy.html. Change both together.
+MESSAGE_DAYS = 30
+
+
 @lru_cache
 def get_db() -> Database:
     settings = get_settings()
@@ -17,6 +21,8 @@ def ensure_indexes(db: Database) -> None:
     db.whatsapp_accounts.create_index("phone_number_id", unique=True)
     db.automation_rules.create_index([("business_id", ASCENDING), ("phone_number_id", ASCENDING)])
     db.message_logs.create_index([("business_id", ASCENDING), ("created_at", ASCENDING)])
+    # MongoDB deletes messages by itself once they reach this age.
+    db.message_logs.create_index("created_at", expireAfterSeconds=MESSAGE_DAYS * 86400)
     # Makes redelivered webhooks harmless. Partial, because failed sends have no ID.
     db.message_logs.create_index(
         "meta_message_id",

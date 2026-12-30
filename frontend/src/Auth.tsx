@@ -9,6 +9,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
       <main className="auth-form">
         <p className="brand"><span className="brand-mark"><Icon name="rules" size={16} /></span>WhatsApp auto-replies</p>
         {children}
+        <p className="muted auth-legal"><a className="link" href="/privacy.html">Privacy policy</a></p>
       </main>
       <div className="auth-side" aria-hidden="true">
         <div className="sample">
